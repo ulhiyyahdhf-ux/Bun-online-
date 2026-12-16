@@ -19,7 +19,9 @@ function gh(c){
  var rp='https://api.github.com/repos/'+c.owner+'/'+c.repo,base=rp+'/contents/data.json',
  H={'Accept':'application/vnd.github+json','Authorization':'Bearer '+c.token,'X-GitHub-Api-Version':'2022-11-28'};
  return{
-  check:async function(){var r=await fetch(rp,{headers:H,cache:'no-store'});if(r.status===401)throw new Error('Token not accepted. Check the token.');if(!r.ok)throw new Error('Repository not found, or the token has no access to it.')},
+  check:async function(){var r=await fetch(rp,{headers:H,cache:'no-store'});if(r.status===401)throw new Error('GitHub did not accept the token. Make a new token and enter it again.');if(!r.ok)throw new Error('Repository not found. Check the username and repository name (name only, not a link).');
+   var l=await this.load(true);
+   if(!l.sha){var w=await this.save({},null);if(w.conflict)return}},
   load:async function(force){var h=Object.assign({},H);if(!force&&etag)h['If-None-Match']=etag;
    var r=await fetch(base,{headers:h,cache:'no-store'});
    if(r.status===304)return{same:true};
@@ -29,7 +31,7 @@ function gh(c){
   save:async function(docs,s){var b={message:'update',content:b64e(JSON.stringify({docs:docs}))};if(s)b.sha=s;
    var r=await fetch(base,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},H),body:JSON.stringify(b)});
    if(r.status===409||r.status===422)return{conflict:true};
-   if(!r.ok)throw new Error('GitHub error '+r.status);return{sha:(await r.json()).content.sha}}}}
+   if(r.status===401||r.status===403||r.status===404)throw new Error('GitHub refused to save (code '+r.status+'). The token needs access to this data repository with Contents: Read and write.');if(!r.ok)throw new Error('GitHub error '+r.status);return{sha:(await r.json()).content.sha}}}}
 function ds(p){return{exists:p in cache,data:function(){return clean(cache[p])}}}
 function cs(p){return{docs:Object.keys(cache).filter(function(k){return k.indexOf(p+'/')===0&&k.slice(p.length+1).indexOf('/')<0}).map(function(k){return{id:k.slice(p.length+1),data:function(){return clean(cache[k])}}})}}
 function fire(ch){ls.forEach(function(l){if(l.col?ch.some(function(k){return k.indexOf(l.p+'/')===0}):ch.indexOf(l.p)>=0)l.fn(l.col?cs(l.p):ds(l.p))})}
@@ -66,6 +68,7 @@ async function open(){
 var pdf={save:async function(x){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x.data],{type:'application/pdf'}));a.download=x.filename;a.click()}};
 window.claude={use:function(n){return n==='db'?(ready=ready||open()):Promise.resolve(pdf)}};
 window.__bbdb=db;
+window.__bbToken=function(){var c=cfg();return window.BB_LOCAL||!c?'':c.token};
 window.__bbShareLink=function(){var c=cfg();return c?location.origin+location.pathname+'#setup='+b64e(JSON.stringify(c)):''};
 })();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
@@ -126,7 +129,21 @@ const today=()=>new Date().toISOString().slice(0,10);
 let db=null,cfg=null,days={},cons={},nts={},bats={},who='',tab='dash',unlocked=false,month=today().slice(0,7),edDate=today(),openDay=null,ready=false,err='';
 try{who=localStorage.getItem('bb_who')||''}catch(e){}
 try{unlocked=sessionStorage.getItem('bb_ok')==='1'}catch(e){}
-async function sha(t){if(!(window.crypto&&crypto.subtle)){let a=0xdeadbeef,b=0x41c6ce57;for(const c of 'bb:'+t){const x=c.charCodeAt(0);a=Math.imul(a^x,2654435761);b=Math.imul(b^x,1597334677)}return'f'+(a>>>0).toString(16)+(b>>>0).toString(16)}const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('bb:'+t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function sha256(ascii){function rr(v,a){return(v>>>a)|(v<<(32-a))}var mp=Math.pow,mx=mp(2,32),i,j,r='',w=[],al=ascii.length*8,h=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[],pc=k.length,ic={};
+ for(var c=2;pc<64;c++){if(!ic[c]){for(i=0;i<313;i+=c)ic[i]=c;h[pc]=(mp(c,.5)*mx)|0;k[pc++]=(mp(c,1/3)*mx)|0}}
+ ascii+='\x80';while(ascii.length%64-56)ascii+='\x00';
+ for(i=0;i<ascii.length;i++){j=ascii.charCodeAt(i);w[i>>2]|=j<<((3-i)%4)*8}
+ w[w.length]=((al/mx)|0);w[w.length]=al;
+ for(j=0;j<w.length;){var wk=w.slice(j,j+=16),oh=h;h=h.slice(0,8);
+  for(i=0;i<64;i++){var w15=wk[i-15],w2=wk[i-2],a=h[0],e=h[4],t1=h[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&h[5])^((~e)&h[6]))+k[i]+(wk[i]=(i<16)?wk[i]:(wk[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+wk[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0),t2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&h[1])^(a&h[2])^(h[1]&h[2]));
+   h=[(t1+t2)|0].concat(h);h[4]=(h[4]+t1)|0}
+  for(i=0;i<8;i++)h[i]=(h[i]+oh[i])|0}
+ for(i=0;i<8;i++)for(j=3;j+1;j--){var b=(h[i]>>(j*8))&255;r+=((b<16)?0:'')+b.toString(16)}return r}
+function normPin(p){return String(p).replace(/[\u0BE6-\u0BEF]/g,c=>c.charCodeAt(0)-0x0BE6).replace(/[\u0660-\u0669]/g,c=>c.charCodeAt(0)-0x0660).replace(/[\u06F0-\u06F9]/g,c=>c.charCodeAt(0)-0x06F0).replace(/[\uFF10-\uFF19]/g,c=>c.charCodeAt(0)-0xFF10).replace(/\D/g,'')}
+let reset=false;
+async function pinOk(p,st){for(const c of new Set([p,normPin(p)])){if(await sha(c)===st||await shaOld(c)===st)return true}return false}
+async function sha(t){return sha256(unescape(encodeURIComponent('bb:'+t)))}
+async function shaOld(t){let a=0xdeadbeef,b=0x41c6ce57;for(const c of 'bb:'+t){const x=c.charCodeAt(0);a=Math.imul(a^x,2654435761);b=Math.imul(b^x,1597334677)}return'f'+(a>>>0).toString(16)+(b>>>0).toString(16)}
 (async()=>{
  let t;
  try{db=await claude.use('db')}catch(e){err='Error: '+e.message;render();return}
@@ -200,8 +217,9 @@ function otherEntry(){const X=em==='x',os=(X?cfg.cats:cfg.others)||[];if(!os.inc
  <div class="card"><h2>${esc(so)} – summary</h2><div class="grid"><div class="k b"><span>${X?'Total produced':'Total purchased'}</span><b>${tq}</b></div><div class="k"><span>Sold</span><b>${T.s}</b></div><div class="k r"><span>Return / In stock</span><b>${T.r}</b></div><div class="k ${T.p<0?'r':'g'}"><span>Profit</span><b>${fm(T.p)}</b></div></div></div>
  ${ks.map((k,i)=>[k,ks[i+1]?bats[ks[i+1]].date:'']).reverse().map(x=>otherRow(x[0],x[1])).join('')}`:''}`}
 function head(){return`<header><div class="brand"><img src="${LOGO}" alt="Bake Boss"><div><b>Bake Boss</b><i>Always Fresh</i><small>User: ${esc(who)}</small></div></div><button class="s" id="out">Log out</button></header>`}
+document.addEventListener('click',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))a.blur()},true);
 function soft(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
- const K=i=>i.id||(i.dataset.f?i.dataset.f+':'+i.dataset.id:''),keep={};
+ const K=i=>i.dataset.f?i.dataset.f+':'+i.dataset.id:'',keep={};
  document.querySelectorAll('input,textarea').forEach(i=>{if(K(i)&&i.value!==i.defaultValue)keep[K(i)]=i.value});render();
  document.querySelectorAll('input,textarea').forEach(i=>{if(K(i) in keep)i.value=keep[K(i)]})}
 async function safe(p){try{await p;return true}catch(e){toast('Not saved: '+e.message);return false}}
@@ -210,16 +228,24 @@ function render(){
  const a=$('#app');
  if(err){a.innerHTML=`<div class="lock card"><img src="${LOGO}"><p>${esc(err)}</p></div>`;return}
  if(!ready){a.innerHTML='<div class="lock"><p class="note">Loading…</p></div>';return}
+ if(!unlocked&&reset){const tk=window.__bbToken?window.__bbToken():'';
+  a.innerHTML=`<div class="lock card"><img src="${LOGO}" alt="Bake Boss"><div class="tg">Reset PIN</div>${tk?'<label>GitHub token (to prove it is you)</label><input id="rtk" type="password" autocapitalize="none">':''}<label>New PIN</label><input class="p" id="rpn" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><p id="rpe" class="neg"></p><button id="rok" style="width:100%">Reset PIN</button><button id="rbk" class="s" style="width:100%;margin-top:8px">Back</button></div>`;
+  g('rbk').onclick=()=>{reset=false;render()};
+  g('rok').onclick=async()=>{const p=normPin(g('rpn').value);if(p.length<4)return g('rpe').textContent='PIN must be at least 4 digits';
+   if(tk&&g('rtk').value.trim()!==tk)return g('rpe').textContent='Token does not match';
+   const h=await sha(p);try{await db.tx('cfg/main',c=>({...(c||{}),pin:h}))}catch(e){return g('rpe').textContent=e.message}reset=false;render();toast('PIN reset. Sign in with the new PIN.')};return}
  if(!unlocked){const first=!cfg.pin;
   a.innerHTML=`<div class="lock card"><img src="${LOGO}" alt="Bake Boss"><div class="tg">Always Fresh</div>
   <label>Username</label><input id="nm" value="${esc(who)}" placeholder="e.g. Kumar" style="text-align:center;font-size:18px"><label>${first?'Create a new PIN':'PIN'}</label><input class="p" id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off">
   
-  <p id="pe" class="neg"></p><button id="go" style="width:100%">${first?'Create & Sign in':'Sign in'}</button></div>`;
-  g('go').onclick=async()=>{const p=g('pin').value.trim(),n=g('nm').value.trim();
+  <p id="pe" class="neg"></p><button id="go" style="width:100%">${first?'Create & Sign in':'Sign in'}</button>${first?'':'<button id="fg" class="s" style="width:100%;margin-top:8px;display:none">Forgot PIN?</button>'}<p class="note" style="text-align:center;margin-top:10px">v5</p></div>`;
+  if(g('fg'))g('fg').onclick=()=>{reset=true;render()};
+  g('go').onclick=async()=>{const raw=g('pin').value.trim(),p=normPin(raw),n=g('nm').value.trim();
    if(p.length<4)return g('pe').textContent='PIN must be at least 4 digits';
    if(!n)return g('pe').textContent='Please enter your name';
    const h=await sha(p);
-   if(first)await db.doc('cfg/main').set({pin:h,buns:[]});else if(h!==cfg.pin)return g('pe').textContent='Wrong PIN';
+   if(first){try{await db.tx('cfg/main',c=>{if(c&&c.pin)throw new Error('A PIN already exists (made on another phone). Sign in with that PIN.');return{pin:h,buns:[]}})}catch(e){return g('pe').textContent=e.message}}
+   else if(!await pinOk(raw,cfg.pin)){g('pe').textContent='Wrong PIN';if(g('fg'))g('fg').style.display='';return}
    who=n;try{localStorage.setItem('bb_who',n);sessionStorage.setItem('bb_ok','1')}catch(e){}
    unlocked=true;render()};return}
  const body=tab==='dash'?dash():tab==='entry'?entry():tab==='rec'?rec():tab==='con'?contacts():tab==='not'?notices():sett();
@@ -302,7 +328,7 @@ function bind(){
    if(n.left!=null&&n.left>n.made)throw new Error(`Leftover for ${n.name} is more than made`);return n}));
   if(ok){render();toast('Saved ✓')}};
  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{if(await dayTx(x=>x.filter(l=>String(l.id)!==b.dataset.x)))render()});
- if(g('ad'))g('ad').onclick=async()=>{const n=g('nb').value.trim();if(!n)return;const b=cfg.buns||[];if(b.includes(n))return;await db.doc('cfg/main').set({...cfg,buns:[...b,n]})};
+ if(g('ad'))g('ad').onclick=async()=>{const n=g('nb').value.trim();if(!n)return;const b=cfg.buns||[];if(b.includes(n))return toast('That bun already exists');g('nb').value='';try{await db.doc('cfg/main').set({...cfg,buns:[...b,n]});toast('Bun added ✓')}catch(e){toast('Not saved: '+e.message)}};
  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const bs=(cfg.buns||[]).filter((_,i)=>i!==+b.dataset.r);await db.doc('cfg/main').set({...cfg,buns:bs})});
  if(g('osel'))g('osel').onchange=e=>{so=e.target.value;render()};
  document.querySelectorAll('[data-em]').forEach(b=>b.onclick=()=>{em=b.dataset.em;sd2=true;render()});
@@ -336,7 +362,7 @@ function bind(){
   rs.push({id:Date.now(),bun:rb,type:t,value:+v,from:d,to:null});
   await db.doc('cfg/main').set({...cfg,rates:rs})});
  if(g('shl'))g('shl').onclick=async()=>{const u=g('shu');u.select();try{await navigator.clipboard.writeText(u.value);g('shm').textContent='Copied ✓'}catch(e){g('shm').textContent='Select the link above and copy it'}};
- if(g('sn'))g('sn').onclick=async()=>{const p=g('np').value.trim();if(p.length<4)return g('sm').textContent='At least 4 digits';await db.doc('cfg/main').set({...cfg,pin:await sha(p)});g('np').value='';g('sm').textContent='PIN changed'};
+ if(g('sn'))g('sn').onclick=async()=>{const p=normPin(g('np').value);if(p.length<4)return g('sm').textContent='At least 4 digits';await db.doc('cfg/main').set({...cfg,pin:await sha(p)});g('np').value='';g('sm').textContent='PIN changed'};
  if(g('pdf'))g('pdf').onclick=async()=>{const bt=g('pdf');bt.textContent='Preparing…';
   try{const dl=await claude.use('downloads');if(!dl)throw new Error('Downloads unavailable');
    const cv=await html2canvas(g('rep'),{scale:2,backgroundColor:getComputedStyle(document.body).backgroundColor});
